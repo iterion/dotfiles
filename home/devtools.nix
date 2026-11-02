@@ -161,9 +161,6 @@
     developer_instructions = codexCloudResourceSafety;
     model = "gpt-6.1-sol";
     model_reasoning_effort = "xhigh";
-    notify = [
-      "${homeDir}/.codex/notify"
-    ];
     sandbox_mode = "workspace-write";
     service_tier = "fast";
     projects =
@@ -177,15 +174,7 @@
     };
   };
   codexTomlFile = tomlFormat.generate "codex-config" codexConfig;
-  secretsFilePath = "${inputs.self}/secrets/codex.yaml";
-  havePushoverSecrets = builtins.pathExists secretsFilePath;
   ageKeyFile = "${homeDir}/.config/sops/age/keys.txt";
-  secretsFile =
-    if havePushoverSecrets
-    then inputs.self + /secrets/codex.yaml
-    else null;
-  pushoverTokenFile = "${homeDir}/.config/codex/pushover-token";
-  pushoverUserFile = "${homeDir}/.config/codex/pushover-user";
   ghosttyConfigText = ''
     custom-shader = ./shaders/cursor_warp.glsl
     custom-shader = ./shaders/ripple_cursor.glsl
@@ -284,9 +273,6 @@ in {
       # Better nix devenvs
       devenv
     ]
-    ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
-      terminal-notifier
-    ]
     ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
       claude-code
       codex
@@ -298,6 +284,26 @@ in {
   };
   home.file = lib.mkMerge [
     {
+      ".agents/skills/improve-codebase-architecture" = {
+        source = ./codex/skills/improve-codebase-architecture;
+        recursive = true;
+      };
+      ".agents/skills/codebase-design" = {
+        source = ./codex/skills/codebase-design;
+        recursive = true;
+      };
+      ".agents/skills/grilling" = {
+        source = ./codex/skills/grilling;
+        recursive = true;
+      };
+      ".agents/skills/domain-modeling" = {
+        source = ./codex/skills/domain-modeling;
+        recursive = true;
+      };
+      ".agents/skills/unslop" = {
+        source = ./codex/skills/unslop;
+        recursive = true;
+      };
       ".codex/config.toml" = {
         source = codexTomlFile;
         force = true;
@@ -305,10 +311,6 @@ in {
       ".codex/AGENTS.md" = {
         text = codexGlobalInstructions;
         force = true;
-      };
-      ".codex/notify" = {
-        source = ./codex/notify.py;
-        executable = true;
       };
     }
     (lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
@@ -320,27 +322,7 @@ in {
       };
     })
   ];
-  sops =
-    {
-      age.keyFile = ageKeyFile;
-    }
-    // (lib.optionalAttrs havePushoverSecrets {
-      defaultSopsFile = secretsFile;
-      secrets = {
-        "codex/pushover-token" = {
-          format = "yaml";
-          key = "pushover-token";
-          path = pushoverTokenFile;
-        };
-        "codex/pushover-user" = {
-          format = "yaml";
-          key = "pushover-user";
-          path = pushoverUserFile;
-        };
-      };
-    });
-  systemd.user.services.sops-nix.Unit.ConditionPathExists =
-    lib.mkIf havePushoverSecrets ageKeyFile;
+  sops.age.keyFile = ageKeyFile;
   programs = {
     direnv = {
       enable = true;
@@ -407,17 +389,6 @@ in {
             if [ -n "$SOPS_RECIPIENT" ]; then
               export SOPS_AGE_RECIPIENTS="$SOPS_RECIPIENT"
             fi
-          fi
-        ''
-        + lib.optionalString havePushoverSecrets ''
-          if [ -f "${pushoverTokenFile}" ]; then
-            export CODEX_NOTIFY_PUSHOVER_TOKEN="$(cat ${pushoverTokenFile})"
-            export CODEX_NOTIFY_PUSHOVER_TOKEN_FILE="${pushoverTokenFile}"
-          fi
-
-          if [ -f "${pushoverUserFile}" ]; then
-            export CODEX_NOTIFY_PUSHOVER_USER="$(cat ${pushoverUserFile})"
-            export CODEX_NOTIFY_PUSHOVER_USER_FILE="${pushoverUserFile}"
           fi
         '';
     };
