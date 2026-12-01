@@ -40,6 +40,12 @@
 
   homebrew = {
     enable = true;
+    taps = [
+      "deepanshumishraa/tap"
+    ];
+    brews = [
+      "deepanshumishraa/tap/leaf"
+    ];
     casks = [
       "1password-cli"
       "codex"

@@ -159,10 +159,14 @@
     approval_policy = "on-request";
     approvals_reviewer = "auto_review";
     developer_instructions = codexCloudResourceSafety;
-    model = "gpt-6.1-sol";
+    model = "gpt-6.2-sol";
     model_reasoning_effort = "xhigh";
     sandbox_mode = "workspace-write";
     service_tier = "fast";
+    # Rex manages hooks.json; declare its approval here because /hooks cannot
+    # write trust state into the immutable Home Manager config.toml.
+    hooks.state."${homeDir}/.codex/hooks.json:session_start:0:0".trusted_hash =
+      "sha256:7ac16f27c7b29bec5952047d0a2193dc7595d731faca5a12c3c476194bd2d532";
     projects =
       {
         "${homeDir}/dotfiles" = {trust_level = "trusted";};
@@ -287,22 +291,27 @@ in {
       ".agents/skills/improve-codebase-architecture" = {
         source = ./codex/skills/improve-codebase-architecture;
         recursive = true;
+        force = true;
       };
       ".agents/skills/codebase-design" = {
         source = ./codex/skills/codebase-design;
         recursive = true;
+        force = true;
       };
       ".agents/skills/grilling" = {
         source = ./codex/skills/grilling;
         recursive = true;
+        force = true;
       };
       ".agents/skills/domain-modeling" = {
         source = ./codex/skills/domain-modeling;
         recursive = true;
+        force = true;
       };
       ".agents/skills/unslop" = {
         source = ./codex/skills/unslop;
         recursive = true;
+        force = true;
       };
       ".codex/config.toml" = {
         source = codexTomlFile;

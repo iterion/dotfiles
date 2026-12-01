@@ -7,6 +7,40 @@ sudo nixos-rebuild switch --flake .
 
 This of course assumes that flake.nix outputs a relevant NixOS config based on the current hostname.
 
+## Codex and Rex hook trust
+
+Codex's `config.toml` stays managed by Home Manager and read-only. Rex installs
+its session-start hook in `~/.codex/hooks.json`, and `home/devtools.nix` declares
+the approval for that hook under `hooks.state`. Codex can read this approval
+without trying to save it through `/hooks`.
+
+After setting up Rex's coding-agent integration, rebuild to load the approval.
+On the Mac:
+
+```bash
+sudo darwin-rebuild switch --flake .#iterion-macbook
+```
+
+Restart Codex after rebuilding. The approval pins the reviewed hook definition.
+If Rex changes it, review the updated hook and update `trusted_hash` in
+`home/devtools.nix` using the `currentHash` from Codex's `hooks/list` API.
+
+## Leaf in Rex on macOS
+
+nix-darwin installs Leaf from `deepanshumishraa/tap`, declared in
+`hosts/base/mac-default.nix`. On a newly provisioned Mac, register the native
+Rex integration with:
+
+```sh
+leaf rex install
+```
+
+This reloads Rex's configuration. Press `cmd+shift+p` and search for `Leaf` to
+open documents, review diffs, browse pull requests, or open a browser.
+
+Leaf maintains its loader and plugin under `~/.config/rex`. Keep these files
+writable because Leaf updates its plugin and palette state there.
+
 ## Rex on Linux
 
 Home Manager installs the official Rex snapshot package and runs a personal
