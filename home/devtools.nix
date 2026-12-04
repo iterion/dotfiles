@@ -163,6 +163,7 @@
     model_reasoning_effort = "xhigh";
     sandbox_mode = "workspace-write";
     service_tier = "fast";
+    project_root_markers = [".git" ".jj"];
     # Rex manages hooks.json; declare its approval here because /hooks cannot
     # write trust state into the immutable Home Manager config.toml.
     hooks.state."${homeDir}/.codex/hooks.json:session_start:0:0".trusted_hash =

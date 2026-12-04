@@ -17,6 +17,7 @@ in {
     inputs.sops-nix.homeManagerModules.sops
 
     ./devtools.nix
+    ./work-router.nix
     ./fpv.nix
     ./neovim
     ./work.nix

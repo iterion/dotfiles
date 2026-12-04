@@ -7,6 +7,86 @@ sudo nixos-rebuild switch --flake .
 
 This of course assumes that flake.nix outputs a relevant NixOS config based on the current hostname.
 
+## Work routing agent
+
+After rebuilding, run `work` in a Rex terminal for a persistent routing agent,
+or give it an initial request:
+
+```sh
+work "Fix the signup redirect after accepting an invitation"
+```
+
+The router discovers repositories under `~/Development`, plus this dotfiles
+repository. It uses repo hints and aliases from `home/work-router.nix`, reads
+relevant repo instructions, and asks when the task's destination is ambiguous.
+`frontend` maps to `modeling-app`, `backend` to `api`, and `infrastructure` to `infra`.
+
+Each dispatched task gets a Jujutsu workspace at `~/Work/REPO/TASK`, based on
+local `trunk()`. The source checkout's files and working-copy commit are left
+alone. A new Rex tab contains Codex on the left and your normal login shell on
+the right, both in that workspace. Use the shell to review, test, and push.
+Worker Codex sessions inherit your usual model, permissions, and instructions.
+The launcher passes trust for the exact task workspace without editing the
+Nix-managed Codex config. `.jj` is configured as a project-root marker.
+
+The router uses `~/.codex/router.config.toml` and its own instruction directory.
+Its profile adds write access to the task workspace and state directories;
+repository metadata changes still follow Codex's normal approval policy.
+The launcher operates on the local Rex server. With multiple sessions and no
+current Rex pane, choose one explicitly with `--session FULL_SESSION_ID`.
+
+The underlying commands are also available directly:
+
+```sh
+work repos
+work launch api --name signup-redirect --task-file /path/to/request.txt
+work launch api --name followup --from 'some-change-id' --task "Continue this change"
+work list --live
+work show api/signup-redirect
+work resume api/signup-redirect
+work cleanup api/signup-redirect
+```
+
+Use `--json` with the task commands and `work repos` for automation.
+`launch` also accepts `--handoff-file` for the router's additional context and
+`--background` to preserve the current Rex focus. Repeating an identical launch
+reuses the task. Once its worker exits, use `resume` to restore the layout and
+resume the most recent Codex thread in that workspace. If that worker never
+created a thread, use `resume --new-thread` to start with the original handoff.
+
+Task records are saved with restricted file permissions under
+`~/.local/state/work-router/tasks`. A failed launch preserves its workspace and
+records how far it got. Resume can retry a failed workspace add when the path
+contains only the incomplete Jujutsu metadata and the workspace was never
+registered. If a pending stale checkout already contains files, save those
+files before updating it. Resume also reconciles saved IDs and pending
+creations against Rex. If a pane creation's outcome is still uncertain, inspect
+Rex before using `resume --retry`.
+
+Run `work cleanup REPO/TASK` when you're done with a task. You can run it in
+the task's own pane. Cleanup continues after the pane closes. It closes the
+managed panes wherever they are. The tab closes when its last pane is removed,
+so other panes in a shared tab stay open.
+
+Cleanup forgets the Jujutsu workspace and removes its checkout when the
+working-copy commit is empty, undescribed, and unreferenced, and the files on
+disk match the checkout. Save work you want to keep in a Jujutsu commit and leave
+a new empty working-copy commit. Move any extra files, including ignored files,
+somewhere safe. Stop other processes that write to the workspace before running
+cleanup. Existing commits stay in the shared repository.
+
+If cleanup stops, use `work show REPO/TASK` to find the error and any staged
+checkout. Address the error and rerun the same cleanup command. Once cleanup
+starts closing panes or removing the checkout, launch and resume refuse to
+reopen the task. A successful cleanup keeps the task record with status `cleaned`.
+Use a new task name for new work.
+
+To validate the launcher without starting real Codex tasks:
+
+```sh
+python3 -m unittest discover -s home/work-router -p 'test_*.py' -v
+```
+
 ## Codex and Rex hook trust
 
 Codex's `config.toml` stays managed by Home Manager and read-only. Rex installs
