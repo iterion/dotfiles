@@ -1,7 +1,8 @@
 """Exercise the CLI with real Jujutsu repositories and a stateful Rex stand-in."""
 
-import json
 import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+import zlib
 
 
 CLI = Path(__file__).with_name("work.py")
@@ -179,6 +181,35 @@ if "add" in args and Path({str(trigger)!r}).is_file():
 
     def launch(self, *, ok=True):
         return self.cli("launch", "backend", "--name", "fix-login", "--task", self.request, "--json", ok=ok)
+
+    def launch_with_submodule(self):
+        git_dir = Path(self.jj("-R", str(self.repo), "git", "root"))
+
+        def write_object(kind, contents):
+            data = f"{kind} {len(contents)}\0".encode() + contents
+            oid = hashlib.sha1(data).digest()
+            name = oid.hex()
+            path = git_dir / "objects" / name[:2] / name[2:]
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(zlib.compress(data))
+            return oid
+
+        # Seed a real gitlink for jj to import. No checkout of the submodule is needed.
+        gitmodules = write_object("blob", b'[submodule "domains"]\n\tpath = vendor/domains\n\turl = ../domains\n')
+        vendor = write_object("tree", b"160000 domains\0" + bytes.fromhex(self.source_commit))
+        tree = write_object("tree", b"100644 .gitmodules\0" + gitmodules + b"40000 vendor\0" + vendor)
+        signature = "Fixture <fixture@example.com> 1700000000 +0000"
+        commit = write_object(
+            "commit",
+            f"tree {tree.hex()}\nauthor {signature}\ncommitter {signature}\n\nSubmodule fixture\n".encode(),
+        )
+        branch = git_dir / "refs/heads/submodule-fixture"
+        branch.write_text(commit.hex() + "\n")
+        self.jj("-R", str(self.repo), "--ignore-working-copy", "git", "import")
+        self.config["base_revision"] = commit.hex()
+        self.config_path.write_text(json.dumps(self.config))
+        self.launch()
+        return self.workspace / "vendor/domains"
 
     def rex_state(self):
         return json.loads(self.state_path.read_text())
@@ -532,6 +563,40 @@ if "add" in args and Path({str(trigger)!r}).is_file():
         self.assertEqual(len(self.rex_state()["windows"][0]["layers"][0]["blocks"]), 2)
         self.assertIn("cleanup-incomplete", self.task()["status"])
         self.cli("resume", "api/fix-login")
+
+    def test_cleanup_removes_empty_submodule_placeholder(self):
+        submodule = self.launch_with_submodule()
+        submodule.mkdir(parents=True, exist_ok=True)
+        self.assertEqual(list(submodule.iterdir()), [])
+        workspace_name = self.task()["workspace_name"]
+        self.cli("cleanup", "api/fix-login")
+        self.assertEqual(self.task()["status"], "cleaned")
+        self.assertEqual(self.rex_state()["windows"], [])
+        self.assertFalse(self.workspace.exists())
+        self.assertNotIn(workspace_name, self.jj("-R", str(self.repo), "--ignore-working-copy", "workspace", "list"))
+
+    def test_cleanup_allows_missing_submodule_placeholder(self):
+        submodule = self.launch_with_submodule()
+        if submodule.exists():
+            submodule.rmdir()
+        if submodule.parent.exists():
+            submodule.parent.rmdir()
+        self.cli("cleanup", "api/fix-login")
+        self.assertEqual(self.task()["status"], "cleaned")
+        self.assertFalse(self.workspace.exists())
+
+    def test_cleanup_preserves_populated_submodule_and_panes(self):
+        submodule = self.launch_with_submodule()
+        submodule.mkdir(parents=True, exist_ok=True)
+        local_file = submodule / "local-data"
+        local_file.write_text("keep this")
+        rex_before = self.rex_state()
+        result = self.cli("cleanup", "api/fix-login", ok=False)
+        self.assertIn(f"Extra or unexpected entry at {local_file}", result.stderr)
+        self.assertEqual(self.task()["status"], "cleanup-incomplete")
+        self.assertEqual(self.rex_state(), rex_before)
+        self.assertTrue((self.workspace / ".gitmodules").is_file())
+        self.assertEqual(local_file.read_text(), "keep this")
 
     def test_cleanup_preserves_committed_changes_in_the_shared_repository(self):
         self.launch()

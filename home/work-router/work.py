@@ -575,21 +575,27 @@ def inspect_checkout(config, record, workspace):
                         f"in {workspace} and leave an empty, undescribed working-copy commit before retrying.")
     files = json_lines(jj(config, workspace, "file", "list", "-r", commit, "-T",
                           '"[" ++ json(path) ++ "," ++ json(file_type) ++ "]\\n"'))
-    expected = {".": stat.S_IFDIR, **metadata}
-    for path, kind in files:
-        if kind not in {"file", "symlink"}:
-            raise WorkError(f"Inspect {workspace / path} before cleaning up this checkout.")
-        expected[path] = stat.S_IFREG if kind == "file" else stat.S_IFLNK
-        for parent in Path(path).parents:
-            expected.setdefault(parent.as_posix(), stat.S_IFDIR)
     entries = checkout_inventory(workspace)
+    expected = {".": stat.S_IFDIR, **metadata}
+    tracked_types = {"file": stat.S_IFREG, "symlink": stat.S_IFLNK, "git-submodule": stat.S_IFDIR}
+    for path, kind in files:
+        if kind not in tracked_types:
+            raise WorkError(f"Inspect {workspace / path} before cleaning up this checkout.")
+        # An uninitialized gitlink may be absent, along with directories used only by it.
+        missing_submodule = kind == "git-submodule" and path not in entries
+        if not missing_submodule:
+            expected[path] = tracked_types[kind]
+        for parent in Path(path).parents:
+            parent_path = parent.as_posix()
+            if not missing_submodule or parent_path in entries:
+                expected.setdefault(parent_path, stat.S_IFDIR)
     for path, identity in entries.items():
         if stat.S_IFMT(identity[2]) != expected.get(path):
             raise WorkError(f"Extra or unexpected entry at {workspace / path}. Move anything you want to keep "
                             "out of the checkout before retrying.")
     if expected.keys() != entries.keys():
         raise WorkError(f"The checkout in {workspace} is incomplete. Check for stale or sparse files before retrying.")
-    if any(before.get(path) != entries[path] for path in entries.keys() - metadata.keys()):
+    if any(before.get(path) != entries.get(path) for path in (before.keys() | entries.keys()) - metadata.keys()):
         raise WorkError(f"Files in {workspace} changed during cleanup. Stop any remaining writers and retry.")
     return commit, entries
 
