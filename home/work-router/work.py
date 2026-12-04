@@ -693,6 +693,21 @@ def cleanup_task(config, args):
     return record
 
 
+def infer_cleanup_task(config):
+    root = Path(config["workspace_root"])
+    cwd = Path.cwd()
+    if cwd.is_relative_to(root):
+        parts = cwd.relative_to(root).parts
+        if len(parts) >= 2:
+            task_id = "/".join(parts[:2])
+            try:
+                if record_path(config, task_id).is_file():
+                    return task_id
+            except WorkError:
+                pass
+    raise WorkError("The current directory is outside any recorded task workspace. Use `work cleanup REPO/TASK`.")
+
+
 def detached_cleanup(args):
     # Neither the controlling terminal nor the task directory should anchor
     # cleanup. Files also keep output writable if the waiting process is killed.
@@ -785,7 +800,7 @@ def parser():
     show.add_argument("id")
     show.add_argument("--json", action="store_true")
     cleanup = commands.add_parser("cleanup", help="Close a task's Rex panes and remove its clean workspace")
-    cleanup.add_argument("id", metavar="REPO/TASK")
+    cleanup.add_argument("id", nargs="?", metavar="REPO/TASK", help="Defaults to the task in the current directory")
     cleanup.add_argument("--json", action="store_true")
     cleanup.add_argument("--detached", action="store_true", help=argparse.SUPPRESS)
     return result, commands.choices
@@ -801,7 +816,11 @@ def main(argv=None):
     args = arguments.parse_args(argv)
     try:
         if args.command == "cleanup" and not args.detached:
+            if args.id is None:
+                args.id = infer_cleanup_task(load_config(args.config))
             return detached_cleanup(args)
+        if args.command == "cleanup" and args.id is None:
+            raise WorkError("The cleanup worker needs a task ID")
         config = load_config(args.config)
         if args.command in {None, "route"}:
             start_router(config, getattr(args, "task", ""))

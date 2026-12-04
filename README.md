@@ -63,10 +63,11 @@ files before updating it. Resume also reconciles saved IDs and pending
 creations against Rex. If a pane creation's outcome is still uncertain, inspect
 Rex before using `resume --retry`.
 
-Run `work cleanup REPO/TASK` when you're done with a task. You can run it in
-the task's own pane. Cleanup continues after the pane closes. It closes the
-managed panes wherever they are. The tab closes when its last pane is removed,
-so other panes in a shared tab stay open.
+Run `work cleanup` from the task workspace or one of its subdirectories. From
+elsewhere, run `work cleanup REPO/TASK`. You can run either form in the task's
+own pane. Cleanup continues after the pane closes. It closes the managed panes
+wherever they are. The tab closes when its last pane is removed, so other panes
+in a shared tab stay open.
 
 Cleanup forgets the Jujutsu workspace and removes its checkout when the
 working-copy commit is empty, undescribed, and unreferenced, and the files on

@@ -450,7 +450,7 @@ if "add" in args and Path({str(trigger)!r}).is_file():
         caller = subprocess.run([
             sys.executable, "-c",
             'import os,sys; os.environ["WORK_TEST_CALLER"] = str(os.getpid()); os.execv(sys.argv[1], sys.argv[1:])',
-            *self.argv("cleanup", "api/fix-login"),
+            *self.argv("cleanup"),
         ], cwd=self.workspace, env=self.env, start_new_session=True, capture_output=True, timeout=20)
         self.assertEqual(caller.returncode, -signal.SIGKILL)
         record_file = self.root / "state/tasks/api/fix-login.json"
@@ -470,6 +470,30 @@ if "add" in args and Path({str(trigger)!r}).is_file():
         self.assertEqual(json.loads(self.cli("cleanup", "api/fix-login", "--json").stdout), self.task())
         self.assertIn("cleaned up", self.cli("resume", "api/fix-login", ok=False).stderr)
         self.assertIn("cleaned up", self.launch(ok=False).stderr)
+
+    def test_cleanup_infers_task_inside_a_workspace_subdirectory(self):
+        self.launch()
+        nested = self.workspace / "src" / "login"
+        nested.mkdir(parents=True)
+        (nested / "note.txt").write_text("Login task changes")
+        self.jj("-R", str(self.workspace), "commit", "-m", "Add login note")
+        record = json.loads(self.cli("cleanup", "--json", cwd=nested).stdout)
+        self.assertEqual(record["id"], "api/fix-login")
+        self.assertEqual(record["status"], "cleaned")
+        self.assertFalse(self.workspace.exists())
+
+    def test_cleanup_requires_an_explicit_task_outside_a_recorded_workspace(self):
+        self.launch()
+        other = self.workspace.with_name("unmanaged")
+        other.mkdir()
+        before = self.rex_state()
+        for cwd in (self.repo, self.workspace.parent, other):
+            with self.subTest(cwd=cwd):
+                result = self.cli("cleanup", cwd=cwd, ok=False)
+                self.assertIn("Use `work cleanup REPO/TASK`", result.stderr)
+        self.assertEqual(self.rex_state(), before)
+        self.assertTrue(self.workspace.is_dir())
+        self.assertEqual(self.task()["status"], "running")
 
     def test_cleanup_preserves_shared_tabs_and_follows_panes_to_other_sessions(self):
         self.launch()
